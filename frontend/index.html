@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>홍와우의 와쿠와쿠 - 내일 학교 갈 생각에 와쿠와쿠해!</title>
+    <!-- Apple 스타일 폰트 적용 -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script src="https://cdn.socket.io/4.5.4/socket.io.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+    <div class="vertical-main-layout">
+        <!-- 왼쪽: 사이드바 -->
+        <aside class="sidebar">
+            <div class="status-indicator sidebar-status">
+                <span id="status-dot" class="status-dot"></span>
+                <span id="status-text">준비 중...</span>
+            </div>
+            <div class="logo-box">
+                <img src="{{ url_for('static', filename='assets/img-mascot@2x.png') }}" alt="홍와우 마스코트" class="mascot-logo">
+            </div>
+            <div class="sidebar-title">
+                <h1>홍와우의<br>와쿠와쿠</h1>
+                <p class="subtitle">내일 학교 갈 생각에<br>와쿠와쿠해!</p>
+            </div>
+            <nav class="sidebar-menu">
+                <button class="menu-btn" data-section="wakuwaku">와쿠와쿠</button>
+                <button class="menu-btn" data-section="biometric">생체신호</button>
+                <button class="menu-btn" data-section="analysis">분석</button>
+                <button class="menu-btn" data-section="feedback">피드백</button>
+                <button class="menu-btn" data-section="chart">차트</button>
+                <button class="menu-btn" data-section="control">컨트롤</button>
+            </nav>
+            <div class="sidebar-copyright">
+                © 2025 Jihoon Kim | Dept. of Computer Engineering, Hongik University | All Rights Reserved
+            </div>
+        </aside>
+        <main class="main-vertical-content">
+            <section class="card emotion-section" id="section-emotion">
+                <!-- <h2>😊 현재 감정</h2> -->
+                <div class="emotion-flex">
+                    <div class="webcam-box">
+                        <video id="webcam-video" autoplay playsinline muted></video>
+                        <div class="emotion-fps-overlay" id="emotion-fps-overlay">FPS: --</div>
+                        <div id="emotion-circle" class="emotion-circle neutral">
+                            <div class="emotion-icon" id="emotion-icon">
+                                <img id="emotion-img" src="{{ url_for('static', filename='assets/img-mascot@2x.png') }}" alt="홍와우 이모티콘" style="width:80px;height:80px;display:none;">
+                                <span id="emotion-emoji">😊</span>
+                            </div>
+                            <div class="emotion-name" id="emotion-name">분석 중...</div>
+                            <div class="emotion-confidence" id="emotion-confidence">0%</div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+            <!-- 메뉴별 섹션: 카메라 아래에 세로로 위치, 하나만 열림 -->
+            <div class="vertical-sections">
+                <div id="section-wakuwaku" class="panel-section" style="display:none">
+                    <section class="card wakuwaku-section">
+                        <h2>와쿠와쿠 지수</h2>
+                        <div class="wakuwaku-meter">
+                            <div class="wakuwaku-bar-container">
+                                <div id="wakuwaku-bar" class="wakuwaku-bar" style="width: 0%"></div>
+                            </div>
+                            <div class="wakuwaku-text">
+                                <span id="wakuwaku-value">0</span>
+                                <span class="wakuwaku-label">/ 100</span>
+                            </div>
+                        </div>
+                        <div class="wakuwaku-message" id="wakuwaku-message">
+                            설렘과 기대감을 측정 중입니다...
+                        </div>
+                    </section>
+                </div>
+                <div id="section-biometric" class="panel-section" style="display:none">
+                    <section class="card biometric-section">
+                        <h2>생체신호</h2>
+                        <div class="biometric-grid">
+                            <div class="biometric-item">
+                                <div class="biometric-label">심박수</div>
+                                <div class="biometric-value">
+                                    <span id="heart-rate">--</span> <span class="unit">bpm</span>
+                                </div>
+                                <div class="biometric-bar-small">
+                                    <div id="heart-rate-bar" class="bar"></div>
+                                </div>
+                            </div>
+                            <div class="biometric-item">
+                                <div class="biometric-label">HRV</div>
+                                <div class="biometric-value">
+                                    <span id="hrv">--</span> <span class="unit">ms</span>
+                                </div>
+                                <div class="biometric-bar-small">
+                                    <div id="hrv-bar" class="bar"></div>
+                                </div>
+                            </div>
+                            <div class="biometric-item">
+                                <div class="biometric-label">GSR (스트레스)</div>
+                                <div class="biometric-value">
+                                    <span id="gsr">--</span> <span class="unit">μS</span>
+                                </div>
+                                <div class="biometric-bar-small">
+                                    <div id="gsr-bar" class="bar"></div>
+                                </div>
+                            </div>
+                            <div class="biometric-item">
+                                <div class="biometric-label">체온</div>
+                                <div class="biometric-value">
+                                    <span id="temperature">--</span> <span class="unit">°C</span>
+                                </div>
+                                <div class="biometric-bar-small">
+                                    <div id="temperature-bar" class="bar"></div>
+                                </div>
+                            </div>
+                            <div class="biometric-item">
+                                <div class="biometric-label">EMG (좌측)</div>
+                                <div class="biometric-value">
+                                    <span id="emg-left">--</span>
+                                </div>
+                                <div class="biometric-bar-small">
+                                    <div id="emg-left-bar" class="bar"></div>
+                                </div>
+                            </div>
+                            <div class="biometric-item">
+                                <div class="biometric-label">EMG (우측)</div>
+                                <div class="biometric-value">
+                                    <span id="emg-right">--</span>
+                                </div>
+                                <div class="biometric-bar-small">
+                                    <div id="emg-right-bar" class="bar"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+                </div>
+                <div id="section-analysis" class="panel-section" style="display:none">
+                    <section class="card analysis-section">
+                        <h2>분석 결과</h2>
+                        <div class="analysis-grid">
+                            <div class="analysis-item">
+                                <div class="analysis-label">스트레스 레벨</div>
+                                <div class="stress-bar-container">
+                                    <div id="stress-bar" class="stress-bar"></div>
+                                </div>
+                                <div class="stress-value">
+                                    <span id="stress-level">0</span>/100
+                                </div>
+                            </div>
+                            <div class="analysis-item">
+                                <div class="analysis-label">웰니스 점수</div>
+                                <div class="wellness-bar-container">
+                                    <div id="wellness-bar" class="wellness-bar"></div>
+                                </div>
+                                <div class="wellness-value">
+                                    <span id="wellness-score">0</span>/100
+                                </div>
+                            </div>
+                            <div class="analysis-item">
+                                <div class="analysis-label">감정 상태</div>
+                                <div class="emotion-stability" id="emotion-stability">
+                                    안정
+                                </div>
+                            </div>
+                        </div>
+                        <div class="recommendation-box">
+                            <div class="recommendation-icon">💬</div>
+                            <div class="recommendation-text" id="recommendation">
+                                상태를 분석 중입니다...
+                            </div>
+                        </div>
+                    </section>
+                </div>
+                <div id="section-feedback" class="panel-section" style="display:none">
+                    <section class="card feedback-section">
+                        <h2>실시간 피드백</h2>
+                        <div class="feedback-grid">
+                            <div class="feedback-item">
+                                <h3>🔊 햅틱 피드백</h3>
+                                <div class="feedback-display">
+                                    <div class="feedback-pattern" id="haptic-pattern">--</div>
+                                    <div class="feedback-bar">
+                                        <div id="haptic-intensity-bar" class="bar"></div>
+                                    </div>
+                                    <div class="feedback-info">
+                                        <span id="haptic-info">--</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="feedback-item">
+                                <h3>🌡️ 온도 피드백</h3>
+                                <div class="feedback-display">
+                                    <div class="feedback-pattern" id="temperature-mode">--</div>
+                                    <div class="feedback-bar">
+                                        <div id="temperature-intensity-bar" class="bar"></div>
+                                    </div>
+                                    <div class="feedback-info">
+                                        <span id="temperature-info">--</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+                </div>
+                <div id="section-chart" class="panel-section" style="display:none">
+                    <section class="card chart-section">
+                        <h2>실시간 데이터</h2>
+                        <div class="chart-container">
+                            <canvas id="realtimeChart"></canvas>
+                        </div>
+                    </section>
+                </div>
+                <div id="section-control" class="panel-section" style="display:none">
+                    <section class="card control-section">
+                        <button id="start-btn" class="btn btn-primary">모니터링 시작</button>
+                        <button id="stop-btn" class="btn btn-secondary" disabled>중지</button>
+                        <button id="reset-btn" class="btn btn-tertiary">초기화</button>
+                    </section>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>
