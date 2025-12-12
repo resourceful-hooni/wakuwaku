@@ -176,11 +176,25 @@ function updateChart(timestamp, emotion) {
 
 // Manual Control
 window.sendManual = function(cmd) {
-    // We need an endpoint for this or emit socket event
-    // Since we didn't add a route, let's use socket if possible or just log it.
-    // Wait, app.py doesn't have a manual control route.
-    // I should have added one. But I can use the 'start_monitoring' logic or add a new event.
-    // For now, let's just log it.
-    console.log("Manual command:", cmd);
-    alert("Manual control not implemented in backend yet. (Auto-mode only)");
+    fetch('/api/control', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ command: cmd }),
+    })
+    .then(response => response.json())
+    .then(data => {
+        console.log('Manual Command:', data);
+        if(data.status === 'sent') {
+            // Update UI to show manual command was sent
+            document.getElementById('robot-last-cmd').textContent = "MANUAL: " + cmd;
+        } else {
+            alert('Failed to send command: ' + (data.message || 'Unknown error'));
+        }
+    })
+    .catch((error) => {
+        console.error('Error:', error);
+        alert('Error sending command');
+    });
 };

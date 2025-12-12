@@ -39,6 +39,9 @@ system_state = {
     }
 }
 
+# Global Robot Instance
+robot_controller = None
+
 # ==================== Robot Controller ====================
 class RobotController:
     def __init__(self, port=CONFIG['esp32_port'], baud=CONFIG['esp32_baud']):
@@ -119,7 +122,10 @@ class EmotionRecognizer:
 def monitoring_loop():
     print("🚀 Starting Monitoring Loop...")
     
-    robot = RobotController()
+    global robot_controller
+    if robot_controller is None:
+        robot_controller = RobotController()
+    
     recognizer = EmotionRecognizer()
     
     last_emotion = "neutral"
@@ -138,14 +144,9 @@ def monitoring_loop():
                 system_state['history']['emotions'].append(emotion)
                 system_state['history']['timestamps'].append(timestamp)
                 
-                # 3. Control Robot (Only send if emotion changes or periodically?)
-                # Sending every loop might flood serial if interval is short.
-                # But ESP32 handles state. Sending same command is fine (idempotent).
-                # To reduce traffic, maybe send only on change?
-                # But if packet loss, robot might get stuck.
-                # Let's send every time for robustness, ESP32 parses fast.
-                
-                robot.send_emotion(emotion)
+                # 3. Control Robot
+                if robot_controller:
+                    robot_controller.send_emotion(emotion)
                 
                 # 4. Emit to Frontend
                 socketio.emit('update', {
@@ -162,7 +163,10 @@ def monitoring_loop():
             time.sleep(1)
             
     # Cleanup
-    robot.close()
+    # Don't close robot_controller here if we want to keep it alive for manual control?
+    # But if monitoring stops, maybe we should close it?
+    # Let's keep it open or handle it gracefully.
+    # robot_controller.close() 
     recognizer.release()
     print("🛑 Monitoring Stopped")
 
@@ -186,6 +190,21 @@ def get_history():
         'emotions': list(system_state['history']['emotions']),
         'timestamps': list(system_state['history']['timestamps'])
     })
+
+@app.route('/api/control', methods=['POST'])
+def manual_control():
+    global robot_controller
+    data = request.json
+    cmd = data.get('command')
+    
+    if robot_controller is None:
+        robot_controller = RobotController()
+        
+    if robot_controller and cmd:
+        robot_controller.send_emotion(cmd)
+        return jsonify({'status': 'sent', 'command': cmd})
+    
+    return jsonify({'status': 'error', 'message': 'Robot connection failed'}), 500
 
 # ==================== SocketIO Events ====================
 
