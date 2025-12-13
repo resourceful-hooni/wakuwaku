@@ -17,12 +17,15 @@ from datetime import datetime
 app = Flask(__name__, template_folder='../frontend', static_folder='../frontend')
 socketio = SocketIO(app, cors_allowed_origins="*")
 
+import os
+
 # ==================== 설정 ====================
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG = {
     'esp32_port': '/dev/tty.usbserial-1420',  # macOS
     'esp32_baud': 115200,
-    'model_path': 'feryolo-11x-64.pt',
-    'camera_device': 1,  # 0: External, 1: Internal
+    'model_path': os.path.join(BASE_DIR, '../feryolo-11x-64.pt'),
+    'camera_device': 1,  # 1: 카메라 장치
     'update_interval': 0.5,  # Seconds
     'history_size': 50
 }
@@ -87,31 +90,93 @@ class RobotController:
 # ==================== YOLO Emotion Recognizer ====================
 class EmotionRecognizer:
     def __init__(self, model_path=CONFIG['model_path']):
+        self.cap = None
         try:
+            print(f"📂 Loading model from: {model_path}")
             self.model = YOLO(model_path)
-            self.cap = cv2.VideoCapture(CONFIG['camera_device'], cv2.CAP_AVFOUNDATION)
-            # Optimize camera
-            self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-            self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
             print("✅ YOLO Model Loaded")
+            
+            print(f"📷 Opening camera {CONFIG['camera_device']}...")
+            # Try default backend first
+            self.cap = cv2.VideoCapture(CONFIG['camera_device'])
+            if not self.cap.isOpened():
+                print("⚠️ Default camera backend failed. Trying AVFOUNDATION...")
+                self.cap = cv2.VideoCapture(CONFIG['camera_device'], cv2.CAP_AVFOUNDATION)
+            
+            if not self.cap.isOpened():
+                print("❌ Failed to open camera! Please check camera permissions or device index.")
+            else:
+                print("✅ Camera Opened Successfully")
+                
         except Exception as e:
-            print(f"❌ YOLO Load Failed: {e}")
+            print(f"❌ EmotionRecognizer Init Failed: {e}")
     
     def detect_emotion(self):
-        ret, frame = self.cap.read()
-        if not ret:
+        if not self.cap or not self.cap.isOpened():
+            # print("⚠️ Camera not ready")
             return None, 0.0
         
-        results = self.model(frame, device="mps", verbose=False)
+        ret, frame = self.cap.read()
+        if not ret:
+            print("⚠️ Failed to read frame from camera")
+            return None, 0.0
         
-        if len(results) > 0:
-            result = results[0]
-            if hasattr(result, 'probs') and result.probs is not None:
-                emotion_id = result.probs.top1
-                emotion = self.model.names[emotion_id].lower()
-                confidence = float(result.probs.top1conf)
+        # Run inference
+        try:
+            results = self.model(frame, device="mps", verbose=False)
+        except Exception as e:
+            print(f"❌ Model inference error: {e}")
+            return None, 0.0
+
+        if not results or len(results) == 0:
+            return None, 0.0
+
+        result = results[0]
+
+        # ------------------------------
+        # Case 1: Classification (result.probs)
+        # ------------------------------
+        probs = getattr(result, 'probs', None)
+        if probs is not None:
+            try:
+                emotion_id = int(probs.top1)
+                confidence = float(probs.top1conf)  # 0..1
+                emotion = self.model.names.get(emotion_id, str(emotion_id)).lower()
+                # print(f"🔍 Detected classification: {emotion} ({confidence:.3f})")
                 return emotion, confidence
-        
+            except Exception as e:
+                print(f"⚠️ Error extracting probs: {e}")
+
+        # ------------------------------
+        # Case 2: Detection (result.boxes)
+        # ------------------------------
+        boxes = getattr(result, 'boxes', None)
+        if boxes is not None:
+            try:
+                confs = getattr(boxes, 'conf', None)
+                clss = getattr(boxes, 'cls', None)
+                if confs is not None and clss is not None and len(confs) > 0:
+                    # convert tensors -> list
+                    try:
+                        conf_list = confs.detach().cpu().tolist()
+                    except Exception:
+                        conf_list = list(confs)
+
+                    try:
+                        cls_list = clss.detach().cpu().tolist()
+                    except Exception:
+                        cls_list = list(clss)
+
+                    # choose highest confidence detection (emotion)
+                    best_i = max(range(len(conf_list)), key=lambda i: float(conf_list[i]))
+                    cls_id = int(cls_list[best_i])
+                    confidence = float(conf_list[best_i])  # 0..1
+                    emotion = self.model.names.get(cls_id, str(cls_id)).lower()
+                    # print(f"🔍 Detected box: {emotion} ({confidence:.3f})")
+                    return emotion, confidence
+            except Exception as e:
+                print(f"⚠️ Error extracting boxes: {e}")
+
         return None, 0.0
 
     def release(self):
@@ -135,26 +200,30 @@ def monitoring_loop():
             # 1. Detect Emotion
             emotion, confidence = recognizer.detect_emotion()
             
-            if emotion:
-                # 2. Update State
-                system_state['current_emotion'] = emotion
-                system_state['emotion_confidence'] = confidence
-                
-                timestamp = datetime.now().strftime("%H:%M:%S")
-                system_state['history']['emotions'].append(emotion)
-                system_state['history']['timestamps'].append(timestamp)
-                
-                # 3. Control Robot
-                if robot_controller:
-                    robot_controller.send_emotion(emotion)
-                
-                # 4. Emit to Frontend
-                socketio.emit('update', {
-                    'emotion': emotion,
-                    'confidence': f"{confidence*100:.1f}",
-                    'robot_status': system_state['robot_status'],
-                    'timestamp': timestamp
-                })
+            # 감정이 None이면 neutral로 처리
+            if emotion is None:
+                emotion = 'neutral'
+                confidence = 0.0
+            
+            # 2. Update State
+            system_state['current_emotion'] = emotion
+            system_state['emotion_confidence'] = confidence
+            
+            timestamp = datetime.now().strftime("%H:%M:%S")
+            system_state['history']['emotions'].append(emotion)
+            system_state['history']['timestamps'].append(timestamp)
+            
+            # 3. Control Robot
+            if robot_controller:
+                robot_controller.send_emotion(emotion)
+            
+            # 4. Emit to Frontend
+            socketio.emit('update', {
+                'emotion': emotion,
+                'confidence': f"{confidence*100:.1f}",
+                'robot_status': system_state['robot_status'],
+                'timestamp': timestamp
+            })
             
             time.sleep(CONFIG['update_interval'])
             
