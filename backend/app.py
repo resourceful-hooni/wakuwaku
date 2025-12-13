@@ -49,6 +49,15 @@ CAMERA_FALLBACK_INDICES = [0, 1, 2]
 DEBUG_EMOTION = os.getenv('WAKUWAKU_DEBUG_EMOTION', '0') == '1'
 DEBUG_SAVE_FRAME = os.getenv('WAKUWAKU_DEBUG_SAVE_FRAME', '0') == '1'
 
+def print_macos_tips():
+    """Print tips for macOS users"""
+    if sys.platform.startswith('darwin'):
+        print("\n" + "="*50)
+        print("💡 [macOS 꿀팁] 인식률을 높이려면?")
+        print("   화면 우측 상단 '제어 센터' -> '비디오 효과' -> '인물 사진'을 켜보세요.")
+        print("   배경이 흐려지면 얼굴 인식이 더 정확해질 수 있습니다.")
+        print("="*50 + "\n")
+
 # Runtime (UI) debug override (default OFF)
 runtime_debug = {
     'enabled': False,
@@ -177,6 +186,8 @@ class EmotionRecognizer:
             print(f"📂 Loading model from: {model_path}")
             self.model = YOLO(model_path)
             print("✅ YOLO Model Loaded")
+            
+            print_macos_tips()  # Show tips after model load
 
             self._last_infer_ms = 0.0
             self._last_e2e_ms = 0.0
@@ -324,6 +335,15 @@ class EmotionRecognizer:
                         # keep debug best-effort; never break inference
                         pass
 
+                # --- [Correction Logic] ---
+                # If 'sad' is detected but confidence is low (< 0.6), fallback to 'neutral'
+                # This helps reduce false-positive sadness when face is just resting.
+                if emotion == 'sad' and confidence < 0.65:
+                    # Check if neutral is in top-k with decent score?
+                    # For simplicity, just force neutral if sad is weak.
+                    # print(f"🔧 Correcting weak sad({confidence:.2f}) -> neutral")
+                    emotion = 'neutral'
+                
                 return emotion, confidence
             except Exception as e:
                 print(f"⚠️ Error extracting probs: {e}")
