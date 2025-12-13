@@ -12,12 +12,17 @@
   height: 285px;
   overflow: hidden;
 }
-#webcam-video {
+#webcam-video,
+#webcam-stream {
   width: 100%;
   height: 100%;
   object-fit: cover;
   border-radius: var(--radius-lg);
   z-index: 1;
+}
+
+#webcam-stream {
+  display: block;
 }
 .emotion-circle {
   position: absolute !important;
@@ -652,6 +657,7 @@ html {
 body {
   margin: 0;
   padding: 0;
+  font-family: 'GabiaSai', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
 
 *,

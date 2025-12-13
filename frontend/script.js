@@ -5,6 +5,16 @@
 const socket = io();
 let emotionChart = null;
 
+// Throttle expensive Chart.js redraws (collect points always, render at most 1Hz)
+let _lastChartRenderMs = 0;
+
+// 1Hz chart aggregation buffer (sliding window)
+let _chartBucket = [];
+let _chartBucketStartMs = 0;
+
+// simple UI FPS counter (based on incoming update events)
+let _fpsTs = [];
+
 // Emotion Data
 const emotionColors = {
     'happy': '#FFD700',
@@ -54,14 +64,59 @@ function setupUI() {
         socket.emit('stop_monitoring');
     });
 
-    // Webcam
-    const video = document.getElementById('webcam-video');
-    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-        navigator.mediaDevices.getUserMedia({ video: true })
-            .then(stream => {
-                video.srcObject = stream;
+    // Debug controls
+    const debugToggle = document.getElementById('debug-toggle');
+    const debugSaveFrameBtn = document.getElementById('debug-save-frame');
+
+    if (debugToggle) {
+        // Load current debug setting
+        fetch('/api/debug')
+            .then(r => r.json())
+            .then(data => {
+                if (data && data.ok) debugToggle.checked = !!data.enabled;
             })
-            .catch(err => console.error("Webcam Error:", err));
+            .catch(() => {});
+
+        debugToggle.addEventListener('change', () => {
+            fetch('/api/debug', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ enabled: debugToggle.checked })
+            }).catch(() => {});
+        });
+    }
+
+    if (debugSaveFrameBtn) {
+        debugSaveFrameBtn.addEventListener('click', () => {
+            fetch('/api/debug/frame', { method: 'POST' })
+                .then(r => r.json())
+                .then(() => {
+                    // best-effort notice
+                    console.log('Requested debug frame save.');
+                })
+                .catch(() => {});
+        });
+    }
+
+    // Webcam preview (served from backend)
+    // We intentionally avoid browser getUserMedia() here because it can compete
+    // with OpenCV for the camera device on macOS and cause black/frozen frames.
+    const video = document.getElementById('webcam-video');
+    if (video) {
+        // If it's a <video>, swap it to an <img> stream source at runtime
+        // by using the element as a container.
+        let img = document.getElementById('webcam-stream');
+        if (!img) {
+            img = document.createElement('img');
+            img.id = 'webcam-stream';
+            img.alt = 'camera stream';
+            img.style.width = '100%';
+            img.style.height = '100%';
+            img.style.objectFit = 'cover';
+            // Replace the original video element
+            video.parentNode.replaceChild(img, video);
+        }
+        img.src = '/api/camera/stream';
     }
 }
 
@@ -90,19 +145,48 @@ function updateStatus(connected) {
     
     if (connected) {
         dot.style.backgroundColor = '#4CAF50';
-        text.textContent = 'System Online';
+        text.textContent = '연결됨';
     } else {
         dot.style.backgroundColor = '#F44336';
-        text.textContent = 'Disconnected';
+        text.textContent = '연결 끊김';
     }
 }
 
 function updateDashboard(data) {
     // 1. Emotion Overlay
-    const emotion = data.emotion || 'neutral';
-    document.getElementById('current-emotion-icon').textContent = emotionIcons[emotion] || '😐';
-    document.getElementById('current-emotion-text').textContent = emotion.toUpperCase();
-    document.getElementById('current-confidence').textContent = data.confidence + '%';
+    // Use smoothed decision from backend (this is also what drives the robot)
+    const emotion = (data.smoothed_emotion || data.emotion || 'neutral');
+    const nameEl = document.getElementById('emotion-name');
+    const confEl = document.getElementById('emotion-confidence');
+    const circleEl = document.getElementById('emotion-circle');
+
+    if (nameEl) nameEl.textContent = emotion.toUpperCase();
+    // backend sends already-formatted percent string like "87.3" or "87.3%" depending on version
+    const confRaw = (data.confidence ?? '0').toString();
+    const confClean = confRaw.endsWith('%') ? confRaw : (confRaw + '%');
+    if (confEl) confEl.textContent = confClean;
+    if (circleEl) {
+        circleEl.className = 'emotion-circle ' + emotion;
+    }
+
+    // Update FPS overlay based on update events (best-effort)
+    const fpsEl = document.getElementById('emotion-fps-overlay');
+    if (fpsEl) {
+        const now = performance.now();
+        _fpsTs.push(now);
+        const cutoff = now - 1000;
+        while (_fpsTs.length && _fpsTs[0] < cutoff) _fpsTs.shift();
+
+        // Show: UI update rate + backend model-only FPS + end-to-end FPS
+        const uiFps = _fpsTs.length;
+        const modelFps = (data && typeof data.model_fps !== 'undefined') ? data.model_fps : null;
+        const e2eFps = (data && typeof data.e2e_fps !== 'undefined') ? data.e2e_fps : null;
+
+        let tail = '';
+        if (modelFps !== null) tail += ` model ${modelFps}`;
+        if (e2eFps !== null) tail += ` e2e ${e2eFps}`;
+        fpsEl.textContent = `FPS: ${uiFps}${tail ? ' (' + tail.trim() + ')' : ''}`;
+    }
     
     // 2. Robot Status
     document.getElementById('robot-connection').textContent = data.robot_status;
@@ -110,7 +194,7 @@ function updateDashboard(data) {
     document.getElementById('robot-last-cmd').textContent = "CMD: " + emotion.toUpperCase();
     
     // 3. Chart Update
-    updateChart(data.timestamp, emotion);
+    updateChart(data.timestamp, emotion, data.smoothed_confidence || data.confidence);
 }
 
 // Chart.js
@@ -140,7 +224,7 @@ function initChart() {
                     max: 6,
                     ticks: {
                         callback: function(value) {
-                            const map = {5:'Happy', 4:'Surprised', 3:'Neutral', 2:'Sad', 1:'Angry'};
+                            const map = {6:'Fearful', 5:'Happy', 4:'Surprised', 3:'Neutral', 2:'Sad', 1:'Angry'};
                             return map[value] || '';
                         }
                     }
@@ -150,28 +234,72 @@ function initChart() {
     });
 }
 
-function updateChart(timestamp, emotion) {
-    const map = {'happy':5, 'surprised':4, 'neutral':3, 'sad':2, 'angry':1, 'fearful':1};
+function updateChart(timestamp, emotion, confidence) {
+    // Give each emotion a unique Y-level so the chart can represent all classes.
+    // 6: fearful, 5: happy, 4: surprised, 3: neutral, 2: sad, 1: angry
+    const map = { 'fearful': 6, 'happy': 5, 'surprised': 4, 'neutral': 3, 'sad': 2, 'angry': 1 };
     const value = map[emotion] || 3;
     
     const color = emotionColors[emotion] || '#808080';
+
+    // --- 1Hz bucket aggregation ---
+    const now = performance.now();
+    if (!_chartBucketStartMs) _chartBucketStartMs = now;
+
+    // push into bucket
+    let conf = 0;
+    try {
+        const s = (confidence ?? '0').toString();
+        conf = parseFloat(s.replace('%', '')) / 100.0;
+        if (!isFinite(conf)) conf = 0;
+    } catch {
+        conf = 0;
+    }
+    _chartBucket.push({ emotion, conf, timestamp, color, value });
+
+    // If less than 1 second elapsed, don't add a chart point yet.
+    if ((now - _chartBucketStartMs) < 1000) {
+        return;
+    }
+
+    // Aggregate: weighted vote by confidence.
+    const scores = {};
+    let lastTs = timestamp;
+    for (const item of _chartBucket) {
+        scores[item.emotion] = (scores[item.emotion] || 0) + Math.max(0, item.conf);
+        lastTs = item.timestamp;
+    }
+    const bestEmotion = Object.keys(scores).length
+        ? Object.keys(scores).reduce((a, b) => (scores[a] >= scores[b] ? a : b))
+        : (emotion || 'neutral');
+
+    const bestValue = map[bestEmotion] || 3;
+    const bestColor = emotionColors[bestEmotion] || '#808080';
+
+    // Slide window: reset bucket for next second.
+    _chartBucket = [];
+    _chartBucketStartMs = now;
     
-    if (emotionChart.data.labels.length > 20) {
+    if (emotionChart.data.labels.length > 60) {
         emotionChart.data.labels.shift();
         emotionChart.data.datasets[0].data.shift();
         emotionChart.data.datasets[0].pointBackgroundColor.shift();
     }
     
-    emotionChart.data.labels.push(timestamp);
-    emotionChart.data.datasets[0].data.push(value);
+    emotionChart.data.labels.push(lastTs);
+    emotionChart.data.datasets[0].data.push(bestValue);
     
     // Dynamic point colors
     if (!emotionChart.data.datasets[0].pointBackgroundColor) {
         emotionChart.data.datasets[0].pointBackgroundColor = [];
     }
-    emotionChart.data.datasets[0].pointBackgroundColor.push(color);
-    
-    emotionChart.update();
+    emotionChart.data.datasets[0].pointBackgroundColor.push(bestColor);
+
+    // Render throttle (1 update/sec)
+    if ((now - _lastChartRenderMs) >= 1000) {
+        emotionChart.update();
+        _lastChartRenderMs = now;
+    }
 }
 
 // Manual Control

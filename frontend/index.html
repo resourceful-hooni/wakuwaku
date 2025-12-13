@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>WAKUWAKU Robot Controller</title>
+    <title>홍와우의 와쿠와쿠 - 내일 학교 갈 생각에 와쿠와쿠해!</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -20,18 +20,18 @@
                 <span id="status-text">Disconnected</span>
             </div>
             <div class="logo-box">
-                <img src="{{ url_for('static', filename='assets/img-mascot@2x.png') }}" alt="Mascot" class="mascot-logo">
+                <img src="{{ url_for('static', filename='assets/img-mascot@2x.png') }}" alt="홍와우 마스코트" class="mascot-logo">
             </div>
             <div class="sidebar-title">
-                <h1>WAKUWAKU<br>ROBOT</h1>
-                <p class="subtitle">Emotion-Driven<br>Pneumatic System</p>
+                <h1>홍와우의<br>와쿠와쿠</h1>
+                <p class="subtitle">내일 학교 갈 생각에<br>와쿠와쿠해!</p>
             </div>
             <nav class="sidebar-menu">
-                <button class="menu-btn active" data-section="dashboard">Dashboard</button>
-                <button class="menu-btn" data-section="control">Control</button>
+                <button class="menu-btn active" data-section="dashboard">대시보드</button>
+                <button class="menu-btn" data-section="control">제어</button>
             </nav>
             <div class="sidebar-copyright">
-                © 2025 Wakuwaku Project
+                © 2025 Jihoon Kim | Dept. of Computer Engineering, Hongik University | All Rights Reserved
             </div>
         </aside>
 
@@ -46,10 +46,14 @@
                     <div class="emotion-flex">
                         <div class="webcam-box">
                             <video id="webcam-video" autoplay playsinline muted></video>
-                            <div class="emotion-overlay">
-                                <div id="current-emotion-icon">😐</div>
-                                <div id="current-emotion-text">Neutral</div>
-                                <div id="current-confidence">0%</div>
+                            <div class="emotion-fps-overlay" id="emotion-fps-overlay">FPS: --</div>
+                            <div id="emotion-circle" class="emotion-circle neutral">
+                                <div class="emotion-icon" id="emotion-icon">
+                                    <img id="emotion-img" src="{{ url_for('static', filename='assets/img-mascot@2x.png') }}" alt="홍와우 이모티콘" style="width:80px;height:80px;display:none;">
+                                    <span id="emotion-emoji">😊</span>
+                                </div>
+                                <div class="emotion-name" id="emotion-name">분석 중...</div>
+                                <div class="emotion-confidence" id="emotion-confidence">0%</div>
                             </div>
                         </div>
                     </div>
@@ -57,18 +61,18 @@
 
                 <!-- Robot Status -->
                 <section class="card robot-section">
-                    <h2>🤖 Robot Status</h2>
+                    <h2>🤖 로봇 상태</h2>
                     <div class="robot-status-grid">
                         <div class="status-item">
-                            <div class="label">Connection</div>
-                            <div class="value" id="robot-connection">Checking...</div>
+                            <div class="label">연결 상태</div>
+                            <div class="value" id="robot-connection">확인 중...</div>
                         </div>
                         <div class="status-item">
-                            <div class="label">Current Mode</div>
-                            <div class="value" id="robot-mode">Idle</div>
+                            <div class="label">현재 모드</div>
+                            <div class="value" id="robot-mode">대기</div>
                         </div>
                         <div class="status-item">
-                            <div class="label">Last Command</div>
+                            <div class="label">마지막 명령</div>
                             <div class="value" id="robot-last-cmd">--</div>
                         </div>
                     </div>
@@ -76,7 +80,7 @@
 
                 <!-- Timeline Chart -->
                 <section class="card chart-section">
-                    <h2>📈 Emotion Timeline</h2>
+                    <h2>📈 감정 타임라인</h2>
                     <div class="chart-container">
                         <canvas id="emotionChart"></canvas>
                     </div>
@@ -86,19 +90,27 @@
             <!-- Section: Control -->
             <div id="section-control" class="panel-section" style="display:none">
                 <section class="card control-section">
-                    <h2>System Control</h2>
+                    <h2>시스템 제어</h2>
                     <div class="control-buttons">
-                        <button id="start-btn" class="btn btn-primary">Start Monitoring</button>
-                        <button id="stop-btn" class="btn btn-secondary" disabled>Stop</button>
+                        <button id="start-btn" class="btn btn-primary">모니터링 시작</button>
+                        <button id="stop-btn" class="btn btn-secondary" disabled>중지</button>
+                    </div>
+
+                    <div class="debug-controls" style="margin-top:10px; display:flex; gap:10px; align-items:center;">
+                        <label style="display:flex; gap:6px; align-items:center; font-size:12px; opacity:0.85;">
+                            <input type="checkbox" id="debug-toggle" />
+                            디버그 로그
+                        </label>
+                        <button id="debug-save-frame" class="btn btn-secondary" type="button" style="padding:8px 10px; font-size:12px;">debug_frame 저장</button>
                     </div>
                     
-                    <h2 style="margin-top: 20px;">Manual Robot Control</h2>
+                    <h2 style="margin-top: 20px;">로봇 수동 제어</h2>
                     <div class="manual-controls">
-                        <button class="btn-manual" onclick="sendManual('HAPPY')">Happy (Wakuwaku)</button>
-                        <button class="btn-manual" onclick="sendManual('SAD')">Sad (Hug)</button>
-                        <button class="btn-manual" onclick="sendManual('ANGRY')">Angry</button>
-                        <button class="btn-manual" onclick="sendManual('SURPRISED')">Surprised</button>
-                        <button class="btn-manual" onclick="sendManual('STOP')">Stop</button>
+                        <button class="btn-manual" onclick="sendManual('HAPPY')">기쁨 (와쿠와쿠)</button>
+                        <button class="btn-manual" onclick="sendManual('SAD')">슬픔 (포옹)</button>
+                        <button class="btn-manual" onclick="sendManual('ANGRY')">분노</button>
+                        <button class="btn-manual" onclick="sendManual('SURPRISED')">놀람</button>
+                        <button class="btn-manual" onclick="sendManual('STOP')">정지</button>
                     </div>
                 </section>
             </div>

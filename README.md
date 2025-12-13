@@ -3,9 +3,9 @@
 > **내일 학교 갈 생각에 와쿠와쿠해!**  
 > *Tomorrow's school day makes me wakuwaku!*
 
-실시간 **감정 인식** + **생체신호 분석**을 결합한 적응형 웰니스 시스템입니다.  
-YOLO 기반 얼굴 감정 인식과 ESP32 기반 생체신호(심박수, GSR, 체온, EMG) 수집을 통해  
-사용자의 상태를 분석하고, 햅틱/온도 피드백을 제공합니다.
+실시간 **얼굴 감정 인식(YOLO)** 결과로 웹 UI를 업데이트하고, (선택) **ESP32 로봇**을 제어하는 프로젝트입니다.
+
+현재 이 저장소는 **생체신호(심박/체온/GSR/EMG) 기능을 제거**하고, **감정 인식 기반 제어**만 남긴 버전입니다.
 
 ![Architecture](wakuwaku_architecture.png)
 
@@ -17,34 +17,19 @@ YOLO 기반 얼굴 감정 인식과 ESP32 기반 생체신호(심박수, GSR, �
 - **YOLOv11 분류 모델** 기반 실시간 얼굴 감정 인식
 - 지원 감정: `happy`, `sad`, `angry`, `fearful`, `neutral`
 - Apple Silicon (MPS) 가속 지원
-- 실시간 FPS 표시
+- 실시간 FPS/지연시간 표시 (UI / model / end-to-end)
 
-### 2. 💓 생체신호 수집 (ESP32)
-| 센서 | 측정 항목 | 용도 |
-|------|-----------|------|
-| MAX30102 | 심박수 (bpm), SpO2 | HRV 분석, 스트레스 지표 |
-| GSR 센서 | 피부 전도도 (μS) | 스트레스/각성 수준 |
-| MLX90614 | 체온 (°C) | 펠티어 효과 모니터링 |
-| EMG 센서 | 근전도 (좌/우) | 근육 긴장도 분석 |
+### 2. � 카메라 프리뷰 (MJPEG)
+- macOS에서 브라우저 `getUserMedia`와 OpenCV 동시 사용 시 충돌/검은 화면이 자주 발생해서,
+  **백엔드가 카메라를 한 번만 열고(Mono Capture)** 프레임을 **MJPEG 스트림**으로 제공합니다.
+- 프론트는 `<img>`로 MJPEG를 받아서 항상 프리뷰가 보이도록 구성되어 있습니다.
 
-### 3. 📊 종합 분석
-- **스트레스 레벨** (0-100): 심박수, HRV, GSR, EMG 기반
-- **웰니스 점수** (0-100): 감정 + 스트레스 통합
-- **와쿠와쿠 지수** (0-100): 설렘/기대감 수치화
-- 감정 안정성 판정 및 맞춤형 추천사항
-
-### 4. 🎮 적응형 피드백
-| 상태 | 햅틱 피드백 | 온도 피드백 |
-|------|-------------|-------------|
-| 고스트레스 | 진정 리듬 (60bpm) | 냉각 |
-| 행복 | 경쾌한 박자 (90bpm) | 가열 |
-| 슬픔 | 부드러운 리듬 (55bpm) | 가열 |
-| 불안 | 안정화 리듬 (65bpm) | 가열 |
-| 분노 | 진정 리듬 (60bpm) | 냉각 |
-
-### 5. 🖥️ 실시간 웹 대시보드
+### 3. � 차트 스무딩 + 로봇 동작 정합
+- 서버는 프레임 단위 추론을 **슬라이딩 윈도우로 스무딩(aggregation)** 합니다.
+- 프론트 차트는 **1초에 1번(1Hz)** 대표 감정을 계산해서 부드럽게 표시합니다.
+- (선택) 로봇 제어도 **스무딩된 감정 신호**를 기준으로 동작하도록 맞춰져 있습니다.
+### 4. 🖥️ 실시간 웹 대시보드
 - 웹캠 영상 + 감정 오버레이
-- 생체신호 실시간 모니터링
 - Chart.js 기반 시계열 차트
 - WebSocket 실시간 통신
 
@@ -55,10 +40,10 @@ YOLO 기반 얼굴 감정 인식과 ESP32 기반 생체신호(심박수, GSR, �
 ```
 yolo/
 ├── backend/
-│   ├── app.py              # Flask 메인 서버 (감정인식 + 분석 엔진)
-│   ├── esp32_firmware.py   # ESP32 MicroPython 펌웨어
-│   ├── emotion_test.py     # 감정 인식 테스트
-│   └── chart_script.py     # 차트 생성 스크립트
+│   ├── app.py              # Flask 메인 서버 (감정 인식 + MJPEG + 로봇 제어)
+│   ├── smoke_test_emotion.py# 카메라/모델 간단 점검 스크립트
+│   ├── emotion_test.py     # (보조) 감정 인식 테스트
+│   └── chart_script.py     # (보조) 차트 생성 스크립트
 ├── frontend/
 │   ├── index.html          # 메인 대시보드 UI
 │   ├── style.css           # 스타일시트 (Apple 스타일)
@@ -80,7 +65,7 @@ yolo/
 - Python 3.9+
 - macOS (Apple Silicon 권장) / Windows / Linux
 - 웹캠
-- (선택) ESP32 + 센서 모듈
+- (선택) ESP32 로봇 (시리얼 연결)
 
 ### 1. 저장소 클론
 ```bash
@@ -108,13 +93,33 @@ pyserial
 ### 4. 서버 실행
 ```bash
 cd /path/to/yolo
-.venv/bin/python backend/app.py
+./.venv/bin/python backend/app.py
 ```
 
 ### 5. 브라우저 접속
 ```
-http://localhost:5050
+http://127.0.0.1:5050
 ```
+
+### (선택) 로컬에서 카메라/모델만 빠르게 점검
+```bash
+./.venv/bin/python backend/smoke_test_emotion.py
+```
+
+---
+
+## 🤖 로봇 프로토콜 (ESP32)
+
+ESP32 펌웨어(`firmware/WAKUWAKU.ino`)는 시리얼(115200 baud)로 아래 텍스트 커맨드(개행 `\n` 포함)를 받으면 동작합니다.
+
+| 커맨드 | 동작 |
+|---|---|
+| `HAPPY` | 기쁨 (빠른 호흡, 꼬리 흔듦, 온열) |
+| `SAD` | 슬픔 (느린 호흡, 온열) |
+| `ANGRY` | 분노 (빠른 팽창, 냉각) |
+| `SURPRISED` | 놀람 (급격한 반응) |
+| `NEUTRAL` | 평온 (기본 상태) |
+| `STOP` | 모든 동작 정지 |
 
 ---
 
@@ -124,14 +129,33 @@ http://localhost:5050
 
 ```python
 CONFIG = {
-    'esp32_port': '/dev/tty.usbserial-1420',  # ESP32 시리얼 포트
+    'esp32_port': '/dev/tty.usbserial-1130',  # ESP32 시리얼 포트
     'esp32_baud': 115200,
-    'model_path': 'feryolo-11x-64.pt',        # YOLO 모델 경로
-    'camera_device': 1,                        # 카메라 장치 (0 또는 1)
-    'update_interval': 0.5,                    # 업데이트 주기 (초)
-    'buffer_size': 60                          # 히스토리 버퍼 크기
+    'model_path': '../feryolo-11x-64.pt',      # YOLO 모델 경로
+    'camera_device': 1,                        # 카메라 인덱스 (0/1/2...)
+    'camera_flip_horizontal': True,            # 좌우 반전(거울모드)
+    'emit_interval': 0.15,                     # UI 전송 주기(초)
+    'min_infer_interval': 0.0,                 # 추론 최소 간격(0=최대 성능)
+    'aggregation_window': 24,                  # 서버 스무딩(프레임)
 }
 ```
+
+#### MJPEG 스트림 튜닝(환경변수)
+MJPEG 프리뷰 품질/대역폭을 조절하고 싶으면 아래 환경변수를 사용할 수 있습니다.
+
+- `WAKUWAKU_STREAM_FPS` (기본값: 서버 기본)
+- `WAKUWAKU_STREAM_JPEG_QUALITY` (예: 60~90)
+- `WAKUWAKU_STREAM_MAX_WIDTH` (예: 640)
+
+예시:
+
+```bash
+WAKUWAKU_STREAM_FPS=20 WAKUWAKU_STREAM_JPEG_QUALITY=75 ./.venv/bin/python backend/app.py
+```
+
+#### (선택) 디버그
+- `WAKUWAKU_DEBUG_EMOTION=1`: 프레임 상태/시그니처 로그 출력
+- `WAKUWAKU_DEBUG_SAVE_FRAME=1`: `backend/debug_frame.jpg` 저장(1회)
 
 ---
 
@@ -145,7 +169,27 @@ CONFIG = {
 | **실시간 통신** | WebSocket (Socket.IO) |
 | **차트** | Chart.js |
 | **하드웨어** | ESP32, MicroPython |
-| **센서** | MAX30102, MLX90614, GSR, EMG |
+| **센서** | (현재 버전에서는 사용하지 않음) |
+
+---
+
+## 🧯 트러블슈팅
+
+### 1) 브라우저는 뜨는데 프리뷰가 검은 화면이에요
+- macOS에서 카메라 권한이 막혀있을 수 있습니다. 시스템 설정에서 사용 중인 터미널/파이썬에 카메라 권한을 허용해 주세요.
+- `backend/app.py`의 `camera_device`를 `0` 또는 `1`로 바꿔 테스트해 보세요.
+
+### 2) 5050 포트가 이미 사용 중이라고 나와요
+- 다른 프로세스가 5050을 사용 중일 수 있습니다. 해당 프로세스를 종료하고 다시 실행하세요.
+
+### 3) LibreSSL / urllib3 경고가 떠요
+```
+NotOpenSSLWarning: urllib3 v2 only supports OpenSSL...
+```
+이건 **경고(warning)** 로, 보통 로컬 실행에는 치명적이지 않습니다.
+
+### 4) ESP32가 없어도 실행되나요?
+네. **UI + 감정 인식은 단독으로 동작**합니다. ESP32는 연결되면 감정 신호를 받아 로봇이 반응합니다.
 
 ---
 
