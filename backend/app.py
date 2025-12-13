@@ -15,6 +15,8 @@ from collections import deque
 import cv2
 from datetime import datetime
 import numpy as np
+import glob
+import sys
 
 app = Flask(__name__, template_folder='../frontend', static_folder='../frontend')
 socketio = SocketIO(app, cors_allowed_origins="*")
@@ -91,17 +93,53 @@ class RobotController:
         self.connected = False
         self.connect()
 
+    def _find_esp32_port(self):
+        """Find potential ESP32 ports on macOS/Linux"""
+        if sys.platform.startswith('darwin'):
+            patterns = ['/dev/tty.usbserial*', '/dev/tty.usbmodem*', '/dev/tty.SLAB_USBtoUART*']
+        elif sys.platform.startswith('linux'):
+            patterns = ['/dev/ttyUSB*', '/dev/ttyACM*']
+        else:
+            return []
+            
+        ports = []
+        for p in patterns:
+            ports.extend(glob.glob(p))
+        return ports
+
     def connect(self):
+        # 1. Try configured port first
         try:
+            print(f"🔌 Connecting to configured port {self.port}...")
             self.ser = serial.Serial(self.port, self.baud, timeout=1)
             time.sleep(2) # Wait for ESP32 reset
             self.connected = True
             system_state['robot_status'] = 'Connected'
             print(f"✅ Robot Connected on {self.port}")
+            return
         except Exception as e:
-            self.connected = False
-            system_state['robot_status'] = 'Disconnected'
-            print(f"❌ Robot Connection Failed: {e}")
+            print(f"⚠️ Configured port failed: {e}")
+        
+        # 2. Auto-discovery
+        print("🔎 Searching for other ports...")
+        candidates = self._find_esp32_port()
+        for p in candidates:
+            if p == self.port: continue # Already tried
+            try:
+                print(f"   Trying {p}...")
+                self.ser = serial.Serial(p, self.baud, timeout=1)
+                time.sleep(2)
+                self.connected = True
+                self.port = p # Update current port
+                system_state['robot_status'] = 'Connected'
+                print(f"✅ Robot Auto-Connected on {self.port}")
+                return
+            except Exception:
+                pass
+        
+        self.connected = False
+        system_state['robot_status'] = 'Disconnected'
+        print("❌ Robot Connection Failed (No valid port found)")
 
     def send_emotion(self, emotion):
         """Send emotion command to ESP32"""
@@ -683,6 +721,7 @@ def debug_save_frame():
     """Ask backend to save a fresh debug_frame.jpg once (when a non-black frame is available)."""
     runtime_debug['save_frame_once'] = True
     return jsonify({'ok': True, **runtime_debug})
+
 
 # ==================== SocketIO Events ====================
 

@@ -191,6 +191,10 @@ NotOpenSSLWarning: urllib3 v2 only supports OpenSSL...
 ### 4) ESP32가 없어도 실행되나요?
 네. **UI + 감정 인식은 단독으로 동작**합니다. ESP32는 연결되면 감정 신호를 받아 로봇이 반응합니다.
 
+### 5) USB 포트가 바뀌었어요 (자동 연결)
+서버는 설정된 포트(`CONFIG['esp32_port']`) 연결에 실패하면, 자동으로 `/dev/tty.usbserial*` 또는 `/dev/tty.usbmodem*` 포트를 찾아 연결을 시도합니다.
+따라서 USB를 다른 곳에 꽂아도 대부분 **자동으로 인식**됩니다.
+
 ---
 
 ## 📸 스크린샷
