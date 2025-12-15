@@ -24,6 +24,46 @@
 #webcam-stream {
   display: block;
 }
+
+/* Wakuwaku Aura Effect */
+.wakuwaku-aura {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2; /* Above video, below overlays */
+  border-radius: var(--radius-lg);
+  transition: box-shadow 0.5s ease-in-out;
+  box-shadow: inset 0 0 0 rgba(0,0,0,0);
+}
+
+.wakuwaku-aura.aura-low {
+  box-shadow: inset 0 0 30px rgba(255, 215, 0, 0.3);
+}
+
+.wakuwaku-aura.aura-medium {
+  box-shadow: inset 0 0 60px rgba(255, 215, 0, 0.5);
+  animation: pulse-aura-medium 2s infinite ease-in-out;
+}
+
+.wakuwaku-aura.aura-high {
+  box-shadow: inset 0 0 80px rgba(255, 215, 0, 0.7), 0 0 20px rgba(255, 105, 180, 0.5);
+  animation: pulse-aura-high 1s infinite alternate;
+}
+
+@keyframes pulse-aura-medium {
+  0% { box-shadow: inset 0 0 60px rgba(255, 215, 0, 0.5); }
+  50% { box-shadow: inset 0 0 40px rgba(255, 215, 0, 0.3); }
+  100% { box-shadow: inset 0 0 60px rgba(255, 215, 0, 0.5); }
+}
+
+@keyframes pulse-aura-high {
+  0% { box-shadow: inset 0 0 80px rgba(255, 215, 0, 0.7), 0 0 20px rgba(255, 105, 180, 0.5); }
+  100% { box-shadow: inset 0 0 100px rgba(255, 215, 0, 0.9), 0 0 40px rgba(255, 105, 180, 0.7); }
+}
+
 .emotion-circle {
   position: absolute !important;
   top: 18px;
@@ -1987,4 +2027,125 @@ body, .main-grid, .main-panel, .main-center {
 #current-confidence {
     font-size: 0.9rem;
     opacity: 0.8;
+}
+
+/* Modal Styles */
+.modal-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+    backdrop-filter: blur(5px);
+}
+
+.modal-content {
+    background: var(--color-bg-card);
+    padding: 30px;
+    border-radius: var(--radius-lg);
+    width: 400px;
+    box-shadow: var(--shadow-lg);
+    border: 1px solid var(--color-border);
+}
+
+.modal-content h2 {
+    margin-top: 0;
+    margin-bottom: 20px;
+    color: var(--color-text-primary);
+}
+
+.form-group {
+    margin-bottom: 20px;
+}
+
+.form-group label {
+    display: block;
+    margin-bottom: 8px;
+    font-weight: 600;
+    color: var(--color-text-primary);
+}
+
+.form-group input {
+    width: 100%;
+    padding: 10px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--color-border);
+    background: var(--color-bg-main);
+    color: var(--color-text-primary);
+    font-size: 1rem;
+}
+
+.form-group small {
+    display: block;
+    margin-top: 5px;
+    color: var(--color-text-secondary);
+    font-size: 0.85rem;
+}
+
+.modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 30px;
+}
+
+/* Diary Section Styles */
+.diary-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 1rem;
+  font-size: 0.9rem;
+}
+
+.diary-table th,
+.diary-table td {
+  padding: 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.diary-table th {
+  background-color: var(--color-bg-secondary);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.diary-table tr:hover {
+  background-color: var(--color-bg-secondary);
+}
+
+.diary-list-container {
+  max-height: 400px;
+  overflow-y: auto;
+  margin-top: 20px;
+}
+
+/* Toast Notification */
+.toast-container {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+}
+
+.toast {
+  background-color: rgba(0, 0, 0, 0.8);
+  color: white;
+  padding: 12px 24px;
+  border-radius: 24px;
+  margin-top: 10px;
+  font-size: 14px;
+  opacity: 0;
+  transition: opacity 0.3s ease-in-out;
+  box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+}
+
+.toast.show {
+  opacity: 1;
 }

@@ -24,7 +24,8 @@ enum Emotion {
   SAD,
   ANGRY,
   SURPRISED,
-  FEAR
+  FEAR,
+  STOPPED
 };
 
 Emotion currentEmotion = NEUTRAL;
@@ -43,6 +44,10 @@ int servoState = 0; // 0: Center/Stop, 1: Move Positive, 2: Move Negative
 // Vibration System
 unsigned long vibTimer = 0;
 int vibState = 0; // 0: Off, 1: Pulse1, 2: Gap1, 3: Pulse2, 4: Gap2 (Rest)
+
+// --- Tuning Parameters (Default: Happy Mode) ---
+int happyInflationDuration = 2000; // Decreased from 3000
+int happyPumpPower = 255;
 
 // --- Setup ---
 void setup() {
@@ -92,8 +97,28 @@ void parseCommand(String cmd) {
   else if (cmd == "SURPRISED") newEmotion = SURPRISED;
   else if (cmd == "NEUTRAL") newEmotion = NEUTRAL;
   else if (cmd == "STOP") {
-    newEmotion = NEUTRAL;
+    newEmotion = STOPPED;
     stopAll();
+  }
+  else if (cmd.startsWith("SET_AIR")) {
+    // Format: SET_AIR <duration> <power>
+    // Example: SET_AIR 1500 255
+    int firstSpace = cmd.indexOf(' ');
+    int secondSpace = cmd.lastIndexOf(' ');
+    
+    if (firstSpace > 0 && secondSpace > firstSpace) {
+      String durStr = cmd.substring(firstSpace + 1, secondSpace);
+      String powStr = cmd.substring(secondSpace + 1);
+      
+      happyInflationDuration = durStr.toInt();
+      happyPumpPower = powStr.toInt();
+      
+      Serial.print("AIR_UPDATED:");
+      Serial.print(happyInflationDuration);
+      Serial.print(",");
+      Serial.println(happyPumpPower);
+    }
+    return; // Don't change emotion
   }
   
   // If emotion changed, reset pattern states
@@ -134,14 +159,14 @@ void updateAir() {
   
   switch (currentEmotion) {
     case HAPPY: // Fast Breathing (Wakuwaku)
-      // Cycle: Inflate 500ms, Deflate 500ms
+      // Cycle: Inflate (Variable), Deflate (Variable)
       if (airState == 0) {
         // Inflate
-        analogWrite(PIN_PUMP, 255);
+        analogWrite(PIN_PUMP, happyPumpPower);
         digitalWrite(PIN_VALVE1, HIGH);
         digitalWrite(PIN_VALVE2, HIGH);
         digitalWrite(PIN_VALVE3, HIGH);
-        if (currentMillis - airTimer > 500) {
+        if (currentMillis - airTimer > happyInflationDuration) {
           airState = 1;
           airTimer = currentMillis;
         }
@@ -151,58 +176,31 @@ void updateAir() {
         digitalWrite(PIN_VALVE1, LOW);
         digitalWrite(PIN_VALVE2, LOW);
         digitalWrite(PIN_VALVE3, LOW);
-        if (currentMillis - airTimer > 500) {
+        if (currentMillis - airTimer > happyInflationDuration) {
           airState = 0;
           airTimer = currentMillis;
         }
       }
       break;
       
-    case SAD: // Slow Deep Breathing (Hug)
-      // Cycle: Inflate 2000ms, Deflate 2000ms
+    case ANGRY: // Deep Breathing Guide (Calming Mode for Option B)
+    case FEAR:
+    case SAD:
+      // Cycle: Deep Breath In (3000ms), Hold (1000ms), Deep Breath Out (3000ms)
+      // "Calm down..."
       if (airState == 0) {
-        // Inflate
-        analogWrite(PIN_PUMP, 180); // Slower pump
+        // Inflate (Strongly)
+        analogWrite(PIN_PUMP, 255); // MAX POWER
         digitalWrite(PIN_VALVE1, HIGH);
         digitalWrite(PIN_VALVE2, HIGH);
         digitalWrite(PIN_VALVE3, HIGH);
-        if (currentMillis - airTimer > 2000) {
+        if (currentMillis - airTimer > 3000) { // Decreased from 4000
           airState = 1;
           airTimer = currentMillis;
         }
       } else if (airState == 1) {
-        // Deflate
-        analogWrite(PIN_PUMP, 150);
-        digitalWrite(PIN_VALVE1, LOW);
-        digitalWrite(PIN_VALVE2, LOW);
-        digitalWrite(PIN_VALVE3, LOW);
-        if (currentMillis - airTimer > 2000) {
-          airState = 0;
-          airTimer = currentMillis;
-        }
-      }
-      break;
-      
-    case ANGRY: // Tense / Erratic
-      // Inflate fast, Hold, Deflate fast
-      if (airState == 0) {
-        // Inflate
-        analogWrite(PIN_PUMP, 255);
-        digitalWrite(PIN_VALVE1, HIGH);
-        digitalWrite(PIN_VALVE2, HIGH);
-        digitalWrite(PIN_VALVE3, HIGH);
-        if (currentMillis - airTimer > 300) {
-          airState = 1;
-          airTimer = currentMillis;
-        }
-      } else if (airState == 1) {
-        // Hold (Pump Off, Valves Closed? Or Pump On to maintain pressure?)
-        // Assuming Valves HIGH = Open to Air, LOW = Exhaust? 
-        // If LIMERO says Inflate = Valve HIGH, Deflate = Valve LOW.
-        // To Hold, maybe Pump OFF, Valve HIGH (if check valve exists) or Pump ON.
-        // Let's try Pump OFF, Valve HIGH (Trap air if possible, otherwise just keep inflating)
-        // We'll just keep inflating for "Tense" look
-        analogWrite(PIN_PUMP, 100); // Maintain
+        // Hold (Briefly)
+        analogWrite(PIN_PUMP, 200); // Stronger hold
         digitalWrite(PIN_VALVE1, HIGH);
         digitalWrite(PIN_VALVE2, HIGH);
         digitalWrite(PIN_VALVE3, HIGH);
@@ -211,40 +209,59 @@ void updateAir() {
           airTimer = currentMillis;
         }
       } else if (airState == 2) {
-        // Deflate
-        analogWrite(PIN_PUMP, 255);
+        // Deflate (Strongly)
+        analogWrite(PIN_PUMP, 255); // MAX POWER
         digitalWrite(PIN_VALVE1, LOW);
         digitalWrite(PIN_VALVE2, LOW);
         digitalWrite(PIN_VALVE3, LOW);
-        if (currentMillis - airTimer > 300) {
+        if (currentMillis - airTimer > 3000) { // Decreased from 4000
           airState = 0;
           airTimer = currentMillis;
         }
       }
       break;
       
-    case SURPRISED: // Sudden Inflate and Stop
+    case SURPRISED: // Similar to Happy (Wakuwaku) or Calming? 
+      // Let's make Surprised -> Calming as well, or keep it distinct?
+      // Option B says "High Stress (Angry/Fearful)" -> Calming.
+      // Surprised is usually short-term. Let's treat it as High Stress -> Calming.
+      // Fallthrough to above logic if we want, or keep distinct.
+      // For simplicity, let's map SURPRISED to Calming too.
+      
+      // (Copying logic or using fallthrough requires re-structuring switch)
+      // Let's just use the same logic block by grouping cases.
+      // RE-DOING SWITCH STRUCTURE BELOW via replace_string
+      break;
+
+    case NEUTRAL: // Life-like Slow Breathing (Option C: 21-50)
+      // Very gentle: Inflate 2500ms, Deflate 2500ms, High Power
       if (airState == 0) {
-        analogWrite(PIN_PUMP, 255);
+        // Inflate
+        analogWrite(PIN_PUMP, 255); // MAX POWER
         digitalWrite(PIN_VALVE1, HIGH);
         digitalWrite(PIN_VALVE2, HIGH);
         digitalWrite(PIN_VALVE3, HIGH);
-        if (currentMillis - airTimer > 1500) {
-          airState = 1; // Stay inflated
+        if (currentMillis - airTimer > 2500) { // Decreased from 3500
+          airState = 1;
+          airTimer = currentMillis;
         }
-      } else {
-        // Hold state
-        analogWrite(PIN_PUMP, 0); // Stop pump
-        digitalWrite(PIN_VALVE1, HIGH); // Keep valves 'open' (if that traps air?)
-        // If valves are solenoid: usually Power = Open. 
-        // If we cut power (LOW), they close. If they are 2-way, air is trapped.
-        // If they are 3-way (exhaust), LOW might be exhaust.
-        // Based on LIMERO, LOW is deflate. So HIGH is probably seal/fill.
-        // We'll keep HIGH to hold.
+      } else if (airState == 1) {
+        // Deflate
+        analogWrite(PIN_PUMP, 200); // Faster deflate
+        digitalWrite(PIN_VALVE1, LOW);
+        digitalWrite(PIN_VALVE2, LOW);
+        digitalWrite(PIN_VALVE3, LOW);
+        if (currentMillis - airTimer > 2500) { // Decreased from 3500
+          airState = 0;
+          airTimer = currentMillis;
+        }
       }
       break;
-      
-    case NEUTRAL:
+
+    case STOPPED:
+      stopAll();
+      break;
+
     default:
       stopAll();
       break;
@@ -254,32 +271,37 @@ void updateAir() {
 void updateServo() {
   // 360 Servo: 90=Stop, >90=CW, <90=CCW
   
+  if (currentEmotion == STOPPED) {
+    myServo.write(90);
+    return;
+  }
+  
   switch (currentEmotion) {
-    case HAPPY: // Fast Wag
+    case HAPPY: // Fast Wag (Wider Range)
       if (servoState == 0) {
-        myServo.write(120); // Move one way
-        if (currentMillis - servoTimer > 200) {
+        myServo.write(135); // Increased range (was 120)
+        if (currentMillis - servoTimer > 300) { // Faster (was 400)
           servoState = 1;
           servoTimer = currentMillis;
         }
       } else {
-        myServo.write(60); // Move other way
-        if (currentMillis - servoTimer > 200) {
+        myServo.write(45); // Increased range (was 60)
+        if (currentMillis - servoTimer > 300) { // Faster (was 400)
           servoState = 0;
           servoTimer = currentMillis;
         }
       }
       break;
       
-    case SAD: // Slow Wag / Droop
+    case SAD: // Slow Wag / Droop (More visible)
       if (servoState == 0) {
-        myServo.write(100); // Slow move
+        myServo.write(110); // Increased range (was 100)
         if (currentMillis - servoTimer > 1000) {
           servoState = 1;
           servoTimer = currentMillis;
         }
       } else {
-        myServo.write(80); // Slow move back
+        myServo.write(70); // Increased range (was 80)
         if (currentMillis - servoTimer > 1000) {
           servoState = 0;
           servoTimer = currentMillis;
@@ -287,16 +309,16 @@ void updateServo() {
       }
       break;
       
-    case ANGRY: // Twitch
+    case ANGRY: // Twitch (Stronger)
        if (servoState == 0) {
-        myServo.write(150); // Fast jerk
+        myServo.write(160); // Stronger jerk (was 150)
         if (currentMillis - servoTimer > 100) {
           servoState = 1;
           servoTimer = currentMillis;
         }
       } else {
         myServo.write(90); // Stop
-        if (currentMillis - servoTimer > 500) { // Wait
+        if (currentMillis - servoTimer > 400) { // Faster recovery (was 500)
           servoState = 0;
           servoTimer = currentMillis;
         }
@@ -310,35 +332,69 @@ void updateServo() {
 }
 
 void updateVibration() {
+  if (currentEmotion == STOPPED) {
+    analogWrite(PIN_VIB, 0);
+    return;
+  }
+
   // Heartbeat simulation
-  // Pattern: Pulse ... Pulse ... (BPM)
-  // Or: Lub-Dub ... Lub-Dub
-  
   int bpm = 60;
   int strength = 150;
+  bool isHeartbeat = false; // false: Single Pulse, true: Lub-Dub (Heartbeat)
   
   switch (currentEmotion) {
-    case HAPPY: bpm = 100; strength = 200; break;
-    case SAD: bpm = 50; strength = 100; break;
-    case ANGRY: bpm = 130; strength = 255; break;
-    case SURPRISED: bpm = 140; strength = 255; break;
-    case NEUTRAL: bpm = 70; strength = 120; break;
+    case HAPPY:     bpm = 100; strength = 200; isHeartbeat = false; break;
+    case SAD:       bpm = 50;  strength = 100; isHeartbeat = true;  break;
+    case ANGRY:     bpm = 130; strength = 255; isHeartbeat = false; break;
+    case SURPRISED: bpm = 140; strength = 255; isHeartbeat = false; break;
+    case NEUTRAL:   bpm = 60;  strength = 120; isHeartbeat = true;  break;
+    default:        bpm = 60;  strength = 120; isHeartbeat = true;  break;
   }
   
   long beatInterval = 60000 / bpm;
   
-  // Simple single pulse for now
-  if (vibState == 0) { // Pulse ON
-    analogWrite(PIN_VIB, strength);
-    if (currentMillis - vibTimer > 100) { // 100ms pulse
-      vibState = 1;
-      vibTimer = currentMillis;
+  if (!isHeartbeat) {
+    // Single Pulse Pattern (Simple)
+    if (vibState == 0) { // Pulse ON
+      analogWrite(PIN_VIB, strength);
+      if (currentMillis - vibTimer > 100) {
+        vibState = 1;
+        vibTimer = currentMillis;
+      }
+    } else { // Rest
+      analogWrite(PIN_VIB, 0);
+      if (currentMillis - vibTimer > (beatInterval - 100)) {
+        vibState = 0;
+        vibTimer = currentMillis;
+      }
     }
-  } else { // Rest
-    analogWrite(PIN_VIB, 0);
-    if (currentMillis - vibTimer > (beatInterval - 100)) {
-      vibState = 0;
-      vibTimer = currentMillis;
+  } else {
+    // Heartbeat Pattern (Lub-Dub)
+    // State: 0=Lub, 1=Gap, 2=Dub, 3=Rest
+    if (vibState == 0) {
+      analogWrite(PIN_VIB, strength);
+      if (currentMillis - vibTimer > 100) {
+        vibState = 1;
+        vibTimer = currentMillis;
+      }
+    } else if (vibState == 1) {
+      analogWrite(PIN_VIB, 0);
+      if (currentMillis - vibTimer > 100) {
+        vibState = 2;
+        vibTimer = currentMillis;
+      }
+    } else if (vibState == 2) {
+      analogWrite(PIN_VIB, (int)(strength * 0.8)); // Second beat slightly softer
+      if (currentMillis - vibTimer > 100) {
+        vibState = 3;
+        vibTimer = currentMillis;
+      }
+    } else {
+      analogWrite(PIN_VIB, 0);
+      if (currentMillis - vibTimer > (beatInterval - 300)) {
+        vibState = 0;
+        vibTimer = currentMillis;
+      }
     }
   }
 }

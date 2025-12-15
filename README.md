@@ -1,11 +1,13 @@
 # 🎉 홍와우의 와쿠와쿠 (Hongwow's WakuWaku)
 
-> **내일 학교 갈 생각에 와쿠와쿠해!**  
+> **내일 홍냥이와 함께 학교 갈 생각에 와쿠와쿠해!**  
 > *Tomorrow's school day makes me wakuwaku!*
 
 실시간 **얼굴 감정 인식(YOLO)** 결과로 웹 UI를 업데이트하고, (선택) **ESP32 로봇**을 제어하는 프로젝트입니다.
 
 현재 이 저장소는 **생체신호(심박/체온/GSR/EMG) 기능을 제거**하고, **감정 인식 기반 제어**만 남긴 버전입니다.
+
+## 🏗️ 시스템 아키텍처 (System Architecture)
 
 ![Architecture](wakuwaku_architecture.png)
 
@@ -29,9 +31,38 @@
 - 프론트 차트는 **1초에 1번(1Hz)** 대표 감정을 계산해서 부드럽게 표시합니다.
 - (선택) 로봇 제어도 **스무딩된 감정 신호**를 기준으로 동작하도록 맞춰져 있습니다.
 ### 4. 🖥️ 실시간 웹 대시보드
-- 웹캠 영상 + 감정 오버레이
+- 웹캠 영상 + 감정 오버레이 (와쿠와쿠 아우라 효과)
 - Chart.js 기반 시계열 차트
 - WebSocket 실시간 통신
+
+### 5. 📅 감정 일기 (Emotion Diary)
+- 감정 인식 데이터를 SQLite DB에 자동 저장
+- 시간대별 감정 흐름을 도넛 차트와 리스트로 시각화
+- '와쿠와쿠 지수(Happy Ratio)' 추적
+
+### 6. 🔊 반응형 사운드 & 햅틱
+- **Web Audio API**: 감정에 따른 절차적 사운드 생성 (Happy: 밝은 아르페지오, Sad: 느린 단조 등)
+- **Haptic Feedback**: 감정 상태에 따른 진동 패턴 변화 (Heartbeat vs Pulse)
+
+### 7. ⚙️ 설정 및 제어
+- **실시간 튜닝**: 서버 재시작 없이 인식 주기, 스무딩 윈도우 설정 변경
+- **로봇 튜닝**: 웹 UI 슬라이더로 로봇의 반응 속도(Duration)와 펌프 강도(Power)를 실시간 조절
+- **카메라 변경**: 웹 설정에서 카메라 장치 ID를 즉시 변경 가능
+- **수동 제어**: 웹 UI에서 로봇에게 직접 감정 명령 전송 (Toast 알림 피드백)
+
+---
+
+## 🤖 감정별 반응 가이드 (Emotion Reactions)
+
+시스템이 감지를 했을 때 제공하는 시각, 청각, 촉각 피드백입니다.
+
+| 감정 (Emotion) | 🎨 시각 (Visual) | 🔊 청각 (Sound) | 💓 햅틱 (Haptic) | 🤖 로봇 동작 (Robot) |
+| :--- | :--- | :--- | :--- | :--- |
+| **Happy** (기쁨) | **골드 아우라** (Wakuwaku Aura) + 이모지 😊 | **Major Arpeggio**<br>(밝고 경쾌한 3화음) | **Pulse**<br>(빠르고 강한 두근거림) | **꼬리 흔들기** (빠르고 크게)<br>공기 주입 (2초) |
+| **Sad** (슬픔) | 파란색 테마 + 이모지 😢 | **Minor Descending**<br>(느리고 슬픈 하강음) | **Heartbeat**<br>(느리고 묵직한 심박동) | **꼬리 처짐** (천천히)<br>깊은 호흡 (3초) |
+| **Angry** (화남) | 빨간색 테마 + 이모지 😠 | **Dissonant Buzz**<br>(거친 톱니파 소리) | **Pulse**<br>(빠르고 강한 두근거림) | **꼬리 움찔** (강한 반응)<br>깊은 호흡 (3초) |
+| **Surprised** (놀람) | 주황색 테마 + 이모지 😲 | **Slide Up**<br>(상승하는 효과음) | **Pulse**<br>(빠르고 강한 두근거림) | (Angry와 유사 반응) |
+| **Neutral** (평온) | 회색 테마 + 이모지 😐 | **Soft Ping**<br>(부드러운 단음) | **Heartbeat**<br>(안정적인 심박동) | **평온 호흡**<br>(2.5초 주기) |
 
 ---
 
@@ -41,18 +72,23 @@
 yolo/
 ├── backend/
 │   ├── app.py              # Flask 메인 서버 (감정 인식 + MJPEG + 로봇 제어)
-│   ├── smoke_test_emotion.py# 카메라/모델 간단 점검 스크립트
-│   ├── emotion_test.py     # (보조) 감정 인식 테스트
-│   └── chart_script.py     # (보조) 차트 생성 스크립트
+│   ├── wakuwaku.db         # 감정 일기 데이터베이스 (SQLite)
+│   └── smoke_test_emotion.py# 카메라/모델 간단 점검 스크립트
 ├── frontend/
 │   ├── index.html          # 메인 대시보드 UI
 │   ├── style.css           # 스타일시트 (Apple 스타일)
 │   ├── script.js           # 프론트엔드 로직 (WebSocket)
 │   ├── assets/             # 이미지 리소스
 │   └── fonts/              # 커스텀 폰트
+├── firmware/
+│   └── WAKUWAKU/
+│       └── WAKUWAKU.ino    # ESP32 펌웨어 (서보/펌프 제어)
 ├── docs/
 │   ├── FINAL_SUMMARY.md    # 시스템 요약
-│   └── IMPLEMENTATION_GUIDE.md  # 구현 가이드
+│   ├── IMPLEMENTATION_GUIDE.md  # 구현 가이드
+│   ├── DEMO_SCENARIO.md    # 시연 시나리오
+│   └── ARCHITECTURE.md     # 아키텍처 다이어그램 소스
+├── archive/                # 사용하지 않는 파일 보관소
 ├── feryolo-11x-64.pt       # YOLO 감정 인식 모델
 └── wakuwaku_architecture.png  # 아키텍처 다이어그램
 ```
@@ -159,17 +195,46 @@ WAKUWAKU_STREAM_FPS=20 WAKUWAKU_STREAM_JPEG_QUALITY=75 ./.venv/bin/python backen
 
 ---
 
-## 🛠️ 기술 스택
+## 🛠️ 상세 기술 스택 (Tech Stack)
 
-| 영역 | 기술 |
-|------|------|
-| **Backend** | Flask, Flask-SocketIO, Python 3.9+ |
-| **AI/ML** | YOLOv11 (Ultralytics), OpenCV |
-| **Frontend** | HTML5, CSS3, JavaScript (ES6+) |
-| **실시간 통신** | WebSocket (Socket.IO) |
-| **차트** | Chart.js |
-| **하드웨어** | ESP32, MicroPython |
-| **센서** | (현재 버전에서는 사용하지 않음) |
+### Backend (Python)
+- **Core**: Flask, Flask-SocketIO (비동기 이벤트 처리)
+- **Vision & AI**: 
+  - **OpenCV**: 영상 캡처 및 전처리 (macOS AVFoundation 백엔드 최적화)
+  - **Ultralytics YOLOv11**: 얼굴 감정 분류 (Apple Silicon MPS 가속 사용)
+  - **NumPy**: 이미지 배열 고속 연산
+- **Hardware Control**: PySerial (ESP32 시리얼 통신)
+
+### Frontend (Web)
+- **UI/UX**: HTML5, CSS3 (Apple-style Overlay), Vanilla JavaScript
+- **Visualization**: Chart.js (실시간 시계열 데이터 시각화)
+- **Communication**: Socket.IO Client (저지연 양방향 통신)
+
+### Firmware (Embedded)
+- **Device**: ESP32 (WROOM-32)
+- **Framework**: Arduino (C++)
+- **Libraries**: ESP32Servo (서보 제어)
+
+---
+
+## 🧠 핵심 알고리즘 (Core Algorithms)
+
+### 1. 감정 인식 파이프라인 (Inference Pipeline)
+1. **전처리**: 입력 프레임을 640px로 리사이징하고 좌우 반전(Mirroring) 처리.
+2. **추론**: YOLOv11 분류 모델이 5가지 감정(`Happy`, `Sad`, `Angry`, `Fearful`, `Neutral`)의 확률 계산.
+3. **보정 로직 (Correction Logic)**:
+   - `Sad` 감정이 감지되었으나 신뢰도(Confidence)가 **65% 미만**인 경우, 무표정(Neutral)으로 강제 보정하여 오인식 방지.
+
+### 2. 시계열 스무딩 (Temporal Smoothing)
+순간적인 노이즈로 감정이 `Happy` ↔ `Neutral`로 빠르게 깜빡이는 현상을 막기 위해 두 단계 스무딩을 적용합니다.
+- **서버 사이드 (Sliding Window)**: 최근 N개(기본 24프레임)의 추론 결과를 저장하고, **신뢰도 가중 투표(Weighted Voting)**를 통해 가장 우세한 감정을 결정합니다.
+- **클라이언트 사이드 (1Hz Chart)**: 차트는 1초 동안 수신된 감정 데이터를 모아 **초당 1개의 대표 값**만 렌더링하여 부드러운 곡선을 그립니다.
+
+### 3. 단일 캡처 아키텍처 (Single Capture Architecture)
+macOS의 카메라 리소스 경합 문제를 해결하기 위해 **Producer-Consumer 패턴**을 사용합니다.
+- **Producer**: 별도 스레드가 카메라에서 프레임을 캡처하여 공유 메모리(`latest_frame`)에 갱신.
+- **Consumer A (AI)**: 추론 루프가 최신 프레임을 복사(Copy)하여 분석.
+- **Consumer B (Stream)**: 웹 클라이언트 요청 시 최신 프레임을 JPEG로 인코딩하여 스트리밍.
 
 ---
 

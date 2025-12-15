@@ -52,3 +52,7 @@ Thumbs.db
 # Large model files (optional - uncomment if needed)
 # *.pt
 # *.pth
+
+# Local Backups & DB
+backups/
+backend/wakuwaku.db

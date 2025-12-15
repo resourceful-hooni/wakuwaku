@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>홍와우의 와쿠와쿠 - 내일 학교 갈 생각에 와쿠와쿠해!</title>
+    <title>홍와우의 와쿠와쿠 - 내일 홍냥이와 함께 학교 갈 생각에 와쿠와쿠해!</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -24,11 +24,13 @@
             </div>
             <div class="sidebar-title">
                 <h1>홍와우의<br>와쿠와쿠</h1>
-                <p class="subtitle">내일 학교 갈 생각에<br>와쿠와쿠해!</p>
+                <p class="subtitle">내일 홍냥이와 함께 학교 갈 생각에<br>와쿠와쿠해!</p>
             </div>
             <nav class="sidebar-menu">
                 <button class="menu-btn active" data-section="dashboard">대시보드</button>
                 <button class="menu-btn" data-section="control">제어</button>
+                <button class="menu-btn" data-section="diary">감정 일기</button>
+                <button class="menu-btn" id="settings-btn">설정</button>
             </nav>
             <div class="sidebar-copyright">
                 © 2025 Jihoon Kim | Dept. of Computer Engineering, Hongik University | All Rights Reserved
@@ -45,6 +47,7 @@
                 <section class="card emotion-section">
                     <div class="emotion-flex">
                         <div class="webcam-box">
+                            <div id="wakuwaku-aura" class="wakuwaku-aura"></div>
                             <video id="webcam-video" autoplay playsinline muted></video>
                             <div class="emotion-fps-overlay" id="emotion-fps-overlay">FPS: --</div>
                             <div id="emotion-circle" class="emotion-circle neutral">
@@ -95,27 +98,87 @@
                         <button id="start-btn" class="btn btn-primary">모니터링 시작</button>
                         <button id="stop-btn" class="btn btn-secondary" disabled>중지</button>
                     </div>
-
-                    <div class="debug-controls" style="margin-top:10px; display:flex; gap:10px; align-items:center;">
-                        <label style="display:flex; gap:6px; align-items:center; font-size:12px; opacity:0.85;">
-                            <input type="checkbox" id="debug-toggle" />
-                            디버그 로그
-                        </label>
-                        <button id="debug-save-frame" class="btn btn-secondary" type="button" style="padding:8px 10px; font-size:12px;">debug_frame 저장</button>
-                    </div>
                     
-                    <h2 style="margin-top: 20px;">로봇 수동 제어</h2>
-                    <div class="manual-controls">
-                        <button class="btn-manual" onclick="sendManual('HAPPY')">기쁨 (와쿠와쿠)</button>
-                        <button class="btn-manual" onclick="sendManual('SAD')">슬픔 (포옹)</button>
-                        <button class="btn-manual" onclick="sendManual('ANGRY')">분노</button>
-                        <button class="btn-manual" onclick="sendManual('SURPRISED')">놀람</button>
-                        <button class="btn-manual" onclick="sendManual('STOP')">정지</button>
+                    <div class="manual-control-grid">
+                        <h3>수동 제어</h3>
+                        <div class="grid-buttons">
+                            <button class="cmd-btn" data-cmd="happy">Happy</button>
+                            <button class="cmd-btn" data-cmd="sad">Sad</button>
+                            <button class="cmd-btn" data-cmd="angry">Angry</button>
+                            <button class="cmd-btn" data-cmd="surprised">Surprised</button>
+                            <button class="cmd-btn" data-cmd="neutral">Neutral</button>
+                            <button class="cmd-btn" data-cmd="stop" style="background-color: #666;">Stop</button>
+                        </div>
+                    </div>
+                </section>
+            </div>
+
+            <!-- Section: Diary -->
+            <div id="section-diary" class="panel-section" style="display:none">
+                <section class="card diary-section">
+                    <h2>📅 감정 일기</h2>
+                    <div class="chart-container" style="height: 300px; margin-bottom: 20px;">
+                        <canvas id="diaryChart"></canvas>
+                    </div>
+                    <div class="diary-list-container">
+                        <h3>최근 기록</h3>
+                        <table class="diary-table">
+                            <thead>
+                                <tr>
+                                    <th>시간</th>
+                                    <th>감정</th>
+                                    <th>신뢰도</th>
+                                    <th>와쿠와쿠 지수</th>
+                                </tr>
+                            </thead>
+                            <tbody id="diary-list-body">
+                                <!-- Logs will be inserted here -->
+                            </tbody>
+                        </table>
                     </div>
                 </section>
             </div>
 
         </main>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="modal-overlay" style="display:none;">
+        <div class="modal-content">
+            <h2>⚙️ 시스템 설정</h2>
+            <div class="form-group">
+                <label>카메라 장치 ID</label>
+                <input type="number" id="cfg-camera" step="1" min="0" max="5">
+                <small>변경 시 카메라가 재시작됩니다 (0, 1, 2...)</small>
+            </div>
+            <div class="form-group">
+                <label>UI 업데이트 주기 (초)</label>
+                <input type="number" id="cfg-emit" step="0.05" min="0.1" max="1.0">
+                <small>낮을수록 빠르지만 부하가 큼 (기본: 0.15)</small>
+            </div>
+            <div class="form-group">
+                <label>스무딩 윈도우 (프레임)</label>
+                <input type="number" id="cfg-window" step="1" min="1" max="60">
+                <small>높을수록 안정적이지만 반응이 느림 (기본: 24)</small>
+            </div>
+            
+            <hr style="margin: 20px 0; border: 0; border-top: 1px solid #eee;">
+            
+            <h3>🤖 로봇 튜닝 (Happy 모드)</h3>
+            <div class="form-group">
+                <label>공기 주입 시간 (ms): <span id="val-duration">2000</span></label>
+                <input type="range" id="cfg-duration" min="500" max="4000" step="100" value="2000">
+            </div>
+            <div class="form-group">
+                <label>펌프 파워 (0-255): <span id="val-power">255</span></label>
+                <input type="range" id="cfg-power" min="100" max="255" step="5" value="255">
+            </div>
+            
+            <div class="modal-actions">
+                <button id="settings-close" class="btn btn-secondary">취소</button>
+                <button id="settings-save" class="btn btn-primary">저장</button>
+            </div>
+        </div>
     </div>
 
     <script src="{{ url_for('static', filename='script.js') }}"></script>

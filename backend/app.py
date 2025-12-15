@@ -17,6 +17,7 @@ from datetime import datetime
 import numpy as np
 import glob
 import sys
+import sqlite3
 
 app = Flask(__name__, template_folder='../frontend', static_folder='../frontend')
 socketio = SocketIO(app, cors_allowed_origins="*")
@@ -25,6 +26,37 @@ import os
 
 # ==================== 설정 ====================
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.path.join(BASE_DIR, 'wakuwaku.db')
+
+def init_db():
+    with sqlite3.connect(DB_PATH) as conn:
+        cursor = conn.cursor()
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS emotion_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
+                emotion TEXT,
+                confidence REAL,
+                waku_index REAL
+            )
+        ''')
+        conn.commit()
+
+def save_emotion_log(emotion, confidence, waku_index):
+    try:
+        with sqlite3.connect(DB_PATH) as conn:
+            cursor = conn.cursor()
+            cursor.execute('''
+                INSERT INTO emotion_logs (emotion, confidence, waku_index)
+                VALUES (?, ?, ?)
+            ''', (emotion, confidence, waku_index))
+            conn.commit()
+    except Exception as e:
+        print(f"DB Error: {e}")
+
+# Initialize DB
+init_db()
+
 CONFIG = {
     'esp32_port': '/dev/tty.usbserial-1130',  # macOS
     'esp32_baud': 115200,
@@ -166,6 +198,21 @@ class RobotController:
             print(f"❌ Send Failed: {e}")
             self.connected = False
             system_state['robot_status'] = 'Disconnected'
+
+    def send_raw(self, cmd_str):
+        """Send raw command string to ESP32"""
+        if not self.connected:
+            return False
+        try:
+            cmd = f"{cmd_str}\n"
+            self.ser.write(cmd.encode())
+            print(f"📤 Sent Raw to Robot: {cmd.strip()}")
+            return True
+        except Exception as e:
+            print(f"❌ Send Raw Failed: {e}")
+            self.connected = False
+            system_state['robot_status'] = 'Disconnected'
+            return False
 
     def close(self):
         if self.connected and self.ser:
@@ -457,10 +504,10 @@ def _camera_capture_loop():
     """Continuously capture frames for `/api/camera/stream` and inference."""
     target_fps = float(os.getenv('WAKUWAKU_PREVIEW_CAPTURE_FPS', '24'))
     interval = 1.0 / max(target_fps, 1.0)
-    preferred_index = int(CONFIG.get('camera_device', 0) or 0)
-
+    
     with camera_capture['lock']:
         if camera_capture.get('cap') is None:
+            preferred_index = int(CONFIG.get('camera_device', 0) or 0)
             camera_capture['cap'] = _open_shared_camera(preferred_index)
 
     while camera_capture.get('running', False):
@@ -472,6 +519,7 @@ def _camera_capture_loop():
                         camera_capture['cap'].release()
                 except Exception:
                     pass
+                preferred_index = int(CONFIG.get('camera_device', 0) or 0)
                 camera_capture['cap'] = _open_shared_camera(preferred_index)
             time.sleep(0.2)
             continue
@@ -526,6 +574,7 @@ def monitoring_loop():
     agg_window = deque(maxlen=int(CONFIG.get('aggregation_window') or 24))
     last_emit_t = 0.0
     last_infer_t = 0.0
+    last_log_t = 0.0
     
     while system_state['is_running']:
         try:
@@ -551,15 +600,20 @@ def monitoring_loop():
             if (now - last_emit_t) >= emit_interval and len(agg_window) > 0:
                 # weighted vote by confidence
                 scores = {}
+                happy_score_sum = 0.0
                 infer_ms_last = 0.0
                 e2e_ms_last = 0.0
                 for e, c, ms, e2e in list(agg_window):
-                    scores[e] = scores.get(e, 0.0) + max(0.0, float(c))
+                    val = max(0.0, float(c))
+                    scores[e] = scores.get(e, 0.0) + val
+                    if e == 'happy':
+                        happy_score_sum += val
                     infer_ms_last = ms
                     e2e_ms_last = e2e
                 best_emotion = max(scores.keys(), key=lambda k: scores[k])
                 total = sum(scores.values()) or 1.0
                 best_conf = scores.get(best_emotion, 0.0) / total  # 0..1 (relative within window)
+                wakuwaku_index = happy_score_sum / total # 0..1 (Happy ratio)
 
                 # Update State
                 system_state['current_emotion'] = best_emotion
@@ -579,6 +633,7 @@ def monitoring_loop():
                     'confidence': f"{best_conf*100:.1f}",
                     'smoothed_emotion': best_emotion,
                     'smoothed_confidence': f"{best_conf*100:.1f}",
+                    'wakuwaku_index': f"{wakuwaku_index*100:.1f}", # New: Happy Score
                     'robot_status': system_state['robot_status'],
                     'timestamp': timestamp,
                     # Model-only forward timing (can be very high FPS on small inputs)
@@ -590,6 +645,26 @@ def monitoring_loop():
                 })
 
                 last_emit_t = now
+
+            # 3) Save to DB periodically (e.g., every 10 seconds)
+            log_interval = 10.0
+            if (now - last_log_t) >= log_interval and len(agg_window) > 0:
+                scores = {}
+                happy_score_sum = 0.0
+                for e, c, ms, e2e in list(agg_window):
+                    val = max(0.0, float(c))
+                    scores[e] = scores.get(e, 0.0) + val
+                    if e == 'happy':
+                        happy_score_sum += val
+                
+                if scores:
+                    best_emotion = max(scores.keys(), key=lambda k: scores[k])
+                    total = sum(scores.values()) or 1.0
+                    best_conf = scores.get(best_emotion, 0.0) / total
+                    wakuwaku_index = happy_score_sum / total
+                    
+                    save_emotion_log(best_emotion, best_conf, wakuwaku_index)
+                    last_log_t = now
 
             # tiny sleep to prevent 100% CPU busy-loop
             time.sleep(0.001)
@@ -705,6 +780,20 @@ def get_history():
         'timestamps': list(system_state['history']['timestamps'])
     })
 
+@app.route('/api/diary', methods=['GET'])
+def get_diary_logs():
+    try:
+        limit = request.args.get('limit', 100)
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.row_factory = sqlite3.Row
+            cursor = conn.cursor()
+            cursor.execute('SELECT * FROM emotion_logs ORDER BY id DESC LIMIT ?', (limit,))
+            rows = cursor.fetchall()
+            logs = [dict(row) for row in rows]
+            return jsonify(logs)
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
 @app.route('/api/control', methods=['POST'])
 def manual_control():
     global robot_controller
@@ -715,11 +804,34 @@ def manual_control():
         robot_controller = RobotController()
         
     if robot_controller and cmd:
+        # Force reconnect if disconnected
+        if not robot_controller.connected:
+            print("⚠️ Robot disconnected, attempting to reconnect for manual command...")
+            robot_controller.connect()
+            
         robot_controller.send_emotion(cmd)
         return jsonify({'status': 'sent', 'command': cmd})
     
     return jsonify({'status': 'error', 'message': 'Robot connection failed'}), 500
 
+@app.route('/api/robot/config', methods=['POST'])
+def robot_config():
+    global robot_controller
+    data = request.json
+    duration = data.get('duration')
+    power = data.get('power')
+    
+    if robot_controller is None:
+        robot_controller = RobotController()
+        
+    if robot_controller and duration is not None and power is not None:
+        cmd = f"SET_AIR {duration} {power}"
+        if robot_controller.send_raw(cmd):
+            return jsonify({'status': 'sent', 'command': cmd})
+        else:
+            return jsonify({'status': 'error', 'message': 'Send failed'}), 500
+            
+    return jsonify({'status': 'error', 'message': 'Invalid parameters'}), 400
 
 @app.route('/api/debug', methods=['GET', 'POST'])
 def debug_settings():
@@ -742,6 +854,37 @@ def debug_save_frame():
     runtime_debug['save_frame_once'] = True
     return jsonify({'ok': True, **runtime_debug})
 
+
+@app.route('/api/config', methods=['GET', 'POST'])
+def handle_config():
+    """Get or Update runtime configuration."""
+    if request.method == 'POST':
+        data = request.json
+        # Update allowed keys safely
+        allowed_keys = ['emit_interval', 'aggregation_window', 'min_infer_interval']
+        for k in allowed_keys:
+            if k in data:
+                try:
+                    CONFIG[k] = float(data[k])
+                except ValueError:
+                    pass
+        print(f"⚙️ Config Updated: {CONFIG}")
+        return jsonify({'status': 'ok', 'config': CONFIG})
+    
+    return jsonify(CONFIG)
+
+@app.route('/api/camera/config', methods=['POST'])
+def camera_config():
+    data = request.json
+    if 'device_id' in data:
+        try:
+            new_id = int(data['device_id'])
+            CONFIG['camera_device'] = new_id
+            _reopen_camera_capture()
+            return jsonify({"status": "ok", "message": f"Camera changed to {new_id}"})
+        except ValueError:
+            return jsonify({"status": "error", "message": "Invalid device_id"}), 400
+    return jsonify({"status": "error", "message": "No device_id provided"}), 400
 
 # ==================== SocketIO Events ====================
 
