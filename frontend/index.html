@@ -116,7 +116,10 @@
             <!-- Section: Diary -->
             <div id="section-diary" class="panel-section" style="display:none">
                 <section class="card diary-section">
-                    <h2>📅 감정 일기</h2>
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <h2>📅 감정 일기</h2>
+                        <button id="diary-clear-btn" class="btn btn-secondary" style="padding: 6px 12px; font-size: 12px;">기록 초기화</button>
+                    </div>
                     <div class="chart-container" style="height: 300px; margin-bottom: 20px;">
                         <canvas id="diaryChart"></canvas>
                     </div>

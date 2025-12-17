@@ -338,6 +338,28 @@ function loadDiaryData() {
         .catch(err => console.error("Failed to load diary:", err));
 }
 
+// Diary Clear Button
+document.addEventListener('DOMContentLoaded', () => {
+    const clearBtn = document.getElementById('diary-clear-btn');
+    if (clearBtn) {
+        clearBtn.addEventListener('click', () => {
+            if (confirm('정말로 모든 감정 일기 기록을 삭제하시겠습니까?')) {
+                fetch('/api/diary', { method: 'DELETE' })
+                    .then(r => r.json())
+                    .then(data => {
+                        if (data.status === 'ok') {
+                            showToast('감정 일기가 초기화되었습니다.');
+                            loadDiaryData(); // Reload (empty)
+                        } else {
+                            showToast('초기화 실패: ' + data.message);
+                        }
+                    })
+                    .catch(err => showToast('오류 발생: ' + err));
+            }
+        });
+    }
+});
+
 function renderDiaryList(data) {
     const tbody = document.getElementById('diary-list-body');
     if (!tbody) return;

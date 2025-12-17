@@ -34,7 +34,7 @@ def init_db():
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS emotion_logs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
+                timestamp DATETIME DEFAULT (datetime('now', 'localtime')),
                 emotion TEXT,
                 confidence REAL,
                 waku_index REAL
@@ -47,8 +47,8 @@ def save_emotion_log(emotion, confidence, waku_index):
         with sqlite3.connect(DB_PATH) as conn:
             cursor = conn.cursor()
             cursor.execute('''
-                INSERT INTO emotion_logs (emotion, confidence, waku_index)
-                VALUES (?, ?, ?)
+                INSERT INTO emotion_logs (timestamp, emotion, confidence, waku_index)
+                VALUES (datetime('now', 'localtime'), ?, ?, ?)
             ''', (emotion, confidence, waku_index))
             conn.commit()
     except Exception as e:
@@ -663,6 +663,7 @@ def monitoring_loop():
                     best_conf = scores.get(best_emotion, 0.0) / total
                     wakuwaku_index = happy_score_sum / total
                     
+                    # Use local time for logging
                     save_emotion_log(best_emotion, best_conf, wakuwaku_index)
                     last_log_t = now
 
